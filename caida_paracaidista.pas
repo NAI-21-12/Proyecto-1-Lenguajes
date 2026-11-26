@@ -12,169 +12,213 @@ const
   Tolerancia = 0.0001;
   MaxPasos = 10000000;
 
-function calcular_aceleracion(v, beta, W, g: Double): Double;
+type
+  TEstado = record
+    velocidad: Double;
+    posicion: Double;
+  end;
+
+function leer_valor(const mensaje, error: String; var valor: Double): Boolean;
+var
+  entrada: String;
 begin
-  { dv/dt = g - (beta*g/W)*v }
-  Result := g - (beta * g / W) * v;
+  Write(mensaje);
+  ReadLn(entrada);
+  Result := TryStrToFloat(Trim(entrada), valor);
+  if not Result then
+    WriteLn(ErrOutput, error);
 end;
 
-function simular_caida(beta, W, altura_salto, h, g: Double;
-  var velocidad_impacto: Double): Boolean;
+function leer_datos(var masa, equipamiento, altura: Double): Boolean;
+begin
+  if not leer_valor('Masa del paracaidista (kg): ',
+    'Entrada no valida para la masa del paracaidista.', masa) then
+    Exit(False);
+  if not leer_valor('Masa de la impedimenta/equipamiento (kg): ',
+    'Entrada no valida para la masa del equipamiento.', equipamiento) then
+    Exit(False);
+  Result := leer_valor('Altura de salto (m): ',
+    'Entrada no valida para la altura.', altura);
+end;
+
+function datos_validos(masa, equipamiento, altura: Double): Boolean;
+begin
+  Result := not IsNan(masa) and not IsInfinite(masa) and (masa > 0.0) and
+    not IsNan(equipamiento) and not IsInfinite(equipamiento) and
+    (equipamiento >= 0.0) and not IsNan(altura) and not IsInfinite(altura) and
+    (altura > 0.0);
+end;
+
+function calcular_aceleracion(v, beta, peso, g: Double): Double;
+begin
+  Result := g - (beta * g / peso) * v;
+end;
+
+function parametros_validos(beta, peso, altura, h, g: Double): Boolean;
+begin
+  Result := not IsNan(beta) and not IsInfinite(beta) and (beta >= 0.0) and
+    not IsNan(peso) and not IsInfinite(peso) and (peso > 0.0) and
+    not IsNan(altura) and not IsInfinite(altura) and (altura > 0.0) and
+    not IsNan(h) and not IsInfinite(h) and (h > 0.0) and
+    not IsNan(g) and not IsInfinite(g) and (g > 0.0);
+end;
+
+function avanzar_estado(estado: TEstado; beta, peso, h, g: Double): TEstado;
 var
-  v, x: Double;
   k1v, k2v, k3v, k4v: Double;
   k1x, k2x, k3x, k4x: Double;
-  v_siguiente, x_siguiente, fraccion: Double;
+begin
+  k1v := calcular_aceleracion(estado.velocidad, beta, peso, g);
+  k1x := estado.velocidad;
+  k2v := calcular_aceleracion(estado.velocidad + 0.5 * h * k1v, beta, peso, g);
+  k2x := estado.velocidad + 0.5 * h * k1v;
+  k3v := calcular_aceleracion(estado.velocidad + 0.5 * h * k2v, beta, peso, g);
+  k3x := estado.velocidad + 0.5 * h * k2v;
+  k4v := calcular_aceleracion(estado.velocidad + h * k3v, beta, peso, g);
+  k4x := estado.velocidad + h * k3v;
+  Result.velocidad := estado.velocidad + (h / 6.0) *
+    (k1v + 2.0 * k2v + 2.0 * k3v + k4v);
+  Result.posicion := estado.posicion + (h / 6.0) *
+    (k1x + 2.0 * k2x + 2.0 * k3x + k4x);
+end;
+
+function interpolar_velocidad(actual, siguiente: TEstado;
+  altura: Double): Double;
+var
+  fraccion: Double;
+begin
+  fraccion := (altura - actual.posicion) /
+    (siguiente.posicion - actual.posicion);
+  Result := actual.velocidad +
+    fraccion * (siguiente.velocidad - actual.velocidad);
+end;
+
+function simular_caida(beta, peso, altura, h, g: Double;
+  var velocidad_impacto: Double): Boolean;
+var
+  estado, siguiente: TEstado;
   pasos: Int64;
 begin
   Result := False;
-  if IsNan(beta) or IsInfinite(beta) or (beta < 0.0) or
-     IsNan(W) or IsInfinite(W) or (W <= 0.0) or
-     IsNan(altura_salto) or IsInfinite(altura_salto) or
-     (altura_salto <= 0.0) or IsNan(h) or IsInfinite(h) or (h <= 0.0) or
-     IsNan(g) or IsInfinite(g) or (g <= 0.0) then
+  if not parametros_validos(beta, peso, altura, h, g) then
     Exit;
 
-  v := 0.0;
-  x := 0.0;
+  estado.velocidad := 0.0;
+  estado.posicion := 0.0;
   pasos := 0;
-  while (x < altura_salto) and (pasos < MaxPasos) do
+  while (estado.posicion < altura) and (pasos < MaxPasos) do
   begin
-    { Un paso RK4 acoplado para dv/dt y dx/dt = v. }
-    k1v := calcular_aceleracion(v, beta, W, g);
-    k1x := v;
-    k2v := calcular_aceleracion(v + 0.5 * h * k1v, beta, W, g);
-    k2x := v + 0.5 * h * k1v;
-    k3v := calcular_aceleracion(v + 0.5 * h * k2v, beta, W, g);
-    k3x := v + 0.5 * h * k2v;
-    k4v := calcular_aceleracion(v + h * k3v, beta, W, g);
-    k4x := v + h * k3v;
-    v_siguiente := v + (h / 6.0) *
-      (k1v + 2.0 * k2v + 2.0 * k3v + k4v);
-    x_siguiente := x + (h / 6.0) *
-      (k1x + 2.0 * k2x + 2.0 * k3x + k4x);
-
-    if IsNan(v_siguiente) or IsInfinite(v_siguiente) or
-       IsNan(x_siguiente) or IsInfinite(x_siguiente) or
-       (x_siguiente <= x) then
+    siguiente := avanzar_estado(estado, beta, peso, h, g);
+    if IsNan(siguiente.velocidad) or IsInfinite(siguiente.velocidad) or
+       IsNan(siguiente.posicion) or IsInfinite(siguiente.posicion) or
+       (siguiente.posicion <= estado.posicion) then
       Exit;
-
-    if x_siguiente >= altura_salto then
+    if siguiente.posicion >= altura then
     begin
-      { Interpola linealmente dentro del ultimo paso. }
-      fraccion := (altura_salto - x) / (x_siguiente - x);
-      velocidad_impacto := v + fraccion * (v_siguiente - v);
+      velocidad_impacto := interpolar_velocidad(estado, siguiente, altura);
       Result := not IsNan(velocidad_impacto) and
         not IsInfinite(velocidad_impacto);
       Exit;
     end;
-
-    v := v_siguiente;
-    x := x_siguiente;
+    estado := siguiente;
     Inc(pasos);
   end;
 end;
 
-function encontrar_beta(W, altura_salto, v_objetivo, tolerancia, g, h: Double;
-  var beta_encontrado, velocidad_verificada: Double): Boolean;
+function preparar_intervalo_beta(peso, altura, objetivo, h, g: Double;
+  var bajo, alto: Double): Boolean;
 var
-  beta_bajo, beta_alto, beta_medio: Double;
-  v_baja, v_alta, v_media: Double;
+  velocidad_baja, velocidad_alta: Double;
+begin
+  Result := False;
+  bajo := 0.0;
+  alto := 2.0 * peso / objetivo;
+  if IsNan(alto) or IsInfinite(alto) then
+    Exit;
+  if not simular_caida(bajo, peso, altura, h, g, velocidad_baja) then
+    Exit;
+  if not simular_caida(alto, peso, altura, h, g, velocidad_alta) then
+    Exit;
+  Result := (velocidad_baja >= objetivo) and (velocidad_alta <= objetivo);
+end;
+
+function refinar_beta(peso, altura, objetivo, tolerancia, h, g: Double;
+  bajo, alto: Double; var beta, velocidad: Double): Boolean;
+var
+  medio, velocidad_media: Double;
   iteracion: Integer;
 begin
   Result := False;
-  if IsNan(v_objetivo) or IsInfinite(v_objetivo) or (v_objetivo <= 0.0) or
-     IsNan(tolerancia) or IsInfinite(tolerancia) or (tolerancia <= 0.0) then
-    Exit;
-
-  { beta=0 da la cota superior de velocidad; 2W/v_objetivo la inferior. }
-  beta_bajo := 0.0;
-  beta_alto := 2.0 * W / v_objetivo;
-  if IsNan(beta_alto) or IsInfinite(beta_alto) or
-     not simular_caida(beta_bajo, W, altura_salto, h, g, v_baja) or
-     not simular_caida(beta_alto, W, altura_salto, h, g, v_alta) or
-     (v_baja < v_objetivo) or (v_alta > v_objetivo) then
-    Exit;
-
   for iteracion := 1 to 100 do
   begin
-    beta_medio := beta_bajo + (beta_alto - beta_bajo) / 2.0;
-    if not simular_caida(beta_medio, W, altura_salto, h, g, v_media) then
+    medio := bajo + (alto - bajo) / 2.0;
+    if not simular_caida(medio, peso, altura, h, g, velocidad_media) then
       Exit;
-    if Abs(v_media - v_objetivo) <= tolerancia then
+    if Abs(velocidad_media - objetivo) <= tolerancia then
     begin
-      beta_encontrado := beta_medio;
-      velocidad_verificada := v_media;
+      beta := medio;
+      velocidad := velocidad_media;
       Result := True;
       Exit;
     end;
-
-    if v_media > v_objetivo then
-      beta_bajo := beta_medio
+    if velocidad_media > objetivo then
+      bajo := medio
     else
-      beta_alto := beta_medio;
+      alto := medio;
   end;
+end;
+
+function encontrar_beta(peso, altura, objetivo, tolerancia, g, h: Double;
+  var beta, velocidad: Double): Boolean;
+var
+  bajo, alto: Double;
+begin
+  Result := False;
+  if IsNan(objetivo) or IsInfinite(objetivo) or (objetivo <= 0.0) or
+     IsNan(tolerancia) or IsInfinite(tolerancia) or (tolerancia <= 0.0) then
+    Exit;
+  if not preparar_intervalo_beta(peso, altura, objetivo, h, g, bajo, alto) then
+    Exit;
+  Result := refinar_beta(peso, altura, objetivo, tolerancia, h, g,
+    bajo, alto, beta, velocidad);
+end;
+
+procedure mostrar_resultados(peso, beta, impacto, objetivo, tolerancia: Double);
+begin
+  WriteLn;
+  WriteLn('Peso total W: ', peso:0:6, ' N');
+  WriteLn('Beta: ', beta:0:10, ' kg/s (equivalente a N*s/m)');
+  WriteLn('Velocidad de impacto: ', impacto:0:8, ' m/s (',
+    (impacto * 3.6):0:6, ' km/h)');
+  WriteLn('Velocidad objetivo: ', objetivo:0:8,
+    ' m/s (tolerancia ', tolerancia:0:4, ' m/s)');
 end;
 
 procedure ejecutar;
 var
-  entrada: String;
-  masa_paracaidista, masa_equipamiento, altura_salto, W: Double;
+  masa, equipamiento, altura, peso: Double;
   beta, velocidad_impacto: Double;
 begin
-  Write('Masa del paracaidista (kg): ');
-  ReadLn(entrada);
-  if not TryStrToFloat(Trim(entrada), masa_paracaidista) then
-  begin
-    WriteLn(ErrOutput, 'Entrada no valida para la masa del paracaidista.');
+  if not leer_datos(masa, equipamiento, altura) then
     Halt(1);
-  end;
-
-  Write('Masa de la impedimenta/equipamiento (kg): ');
-  ReadLn(entrada);
-  if not TryStrToFloat(Trim(entrada), masa_equipamiento) then
-  begin
-    WriteLn(ErrOutput, 'Entrada no valida para la masa del equipamiento.');
-    Halt(1);
-  end;
-
-  Write('Altura de salto (m): ');
-  ReadLn(entrada);
-  if not TryStrToFloat(Trim(entrada), altura_salto) then
-  begin
-    WriteLn(ErrOutput, 'Entrada no valida para la altura.');
-    Halt(1);
-  end;
-
-  if IsNan(masa_paracaidista) or IsInfinite(masa_paracaidista) or
-     (masa_paracaidista <= 0.0) or
-     IsNan(masa_equipamiento) or IsInfinite(masa_equipamiento) or
-     (masa_equipamiento < 0.0) or
-     IsNan(altura_salto) or IsInfinite(altura_salto) or
-     (altura_salto <= 0.0) then
+  if not datos_validos(masa, equipamiento, altura) then
   begin
     WriteLn(ErrOutput, 'Las masas y la altura deben ser positivas ',
       '(el equipamiento puede ser cero).');
     Halt(1);
   end;
 
-  W := (masa_paracaidista + masa_equipamiento) * Gravedad;
-  if IsNan(W) or IsInfinite(W) or
-     not encontrar_beta(W, altura_salto, VelocidadObjetivo, Tolerancia,
+  peso := (masa + equipamiento) * Gravedad;
+  if IsNan(peso) or IsInfinite(peso) or
+     not encontrar_beta(peso, altura, VelocidadObjetivo, Tolerancia,
        Gravedad, Paso, beta, velocidad_impacto) then
   begin
     WriteLn(ErrOutput, 'No se pudo encontrar beta: revise los datos ',
       'o los limites de simulacion.');
     Halt(1);
   end;
-
-  WriteLn;
-  WriteLn('Peso total W: ', W:0:6, ' N');
-  WriteLn('Beta: ', beta:0:10, ' kg/s (equivalente a N*s/m)');
-  WriteLn('Velocidad de impacto: ', velocidad_impacto:0:8, ' m/s (',
-    (velocidad_impacto * 3.6):0:6, ' km/h)');
-  WriteLn('Velocidad objetivo: ', VelocidadObjetivo:0:8,
-    ' m/s (tolerancia ', Tolerancia:0:4, ' m/s)');
+  mostrar_resultados(peso, beta, velocidad_impacto,
+    VelocidadObjetivo, Tolerancia);
 end;
 
 begin
