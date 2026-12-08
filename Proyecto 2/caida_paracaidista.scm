@@ -86,7 +86,7 @@
                                  (* fraccion
                                     (- velocidad-siguiente velocidad)))))
                         (if (numero-real-finito? impacto) impacto #f))
-                      (loop siguiente (+ pasos 1))))))))
+                      (loop siguiente (+ pasos 1)))))))))
 
 ;; La biseccion reduce el intervalo de beta hasta satisfacer la tolerancia.
 (define (encontrar_beta peso altura v_objetivo tolerancia-local gravedad-local)
@@ -128,7 +128,7 @@
                             (list medio velocidad)
                             (if (> velocidad v_objetivo)
                                 (bisecar medio alto (+ iteracion 1))
-                                (bisecar bajo medio (+ iteracion 1)))))))))))
+                                (bisecar bajo medio (+ iteracion 1))))))))))))
 
 (define (leer-numero mensaje)
   (display mensaje)
@@ -162,9 +162,9 @@
   (newline))
 
 (define (main)
-  (let ((masa (leer-numero "Masa del paracaidista (kg): "))
-        (equipamiento (leer-numero "Masa de la impedimenta/equipamiento (kg): "))
-        (altura (leer-numero "Altura de salto (m): ")))
+  (let* ((masa (leer-numero "Masa del paracaidista (kg): "))
+         (equipamiento (leer-numero "Masa de la impedimenta/equipamiento (kg): "))
+         (altura (leer-numero "Altura de salto (m): ")))
     (if (and masa equipamiento altura
              (> masa 0.0)
              (>= equipamiento 0.0)
@@ -187,6 +187,6 @@
         (begin
           (display "Entrada no valida: las masas deben ser positivas (el equipamiento puede ser cero) y la altura debe ser positiva.")
           (newline)
-          (exit 1)))))
+          (exit 1))))))
 
 (main)
